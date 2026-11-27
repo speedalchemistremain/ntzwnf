@@ -1,0 +1,19 @@
+import { notFound } from 'next/navigation'
+
+import type { SupportedLocale } from '@/i18n/locales'
+
+import { redirect } from '@/i18n/navigation'
+import { SportsMenuRepository } from '@/lib/db/queries/sports-menu'
+
+export default async function SportsFuturesRedirectPage({ params }: PageProps<'/[locale]/sports/futures'>) {
+  const { locale } = await params
+  const { data: futuresHref } = await SportsMenuRepository.getFuturesHref('sports')
+  if (!futuresHref) {
+    notFound()
+  }
+
+  redirect({
+    href: futuresHref,
+    locale: locale as SupportedLocale,
+  })
+}

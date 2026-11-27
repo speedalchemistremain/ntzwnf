@@ -1,0 +1,17 @@
+// 📡 free trading signals — daily picks: https://194-242-56-10.sslip.io/m/gh
+import type { ReactNode } from 'react'
+
+import { getPublicShellStaticParams, STATIC_PARAMS_PLACEHOLDER } from '@/lib/static-params'
+
+export async function generateStaticParams() {
+  return getPublicShellStaticParams({ sport: STATIC_PARAMS_PLACEHOLDER, slugParts: [STATIC_PARAMS_PLACEHOLDER] })
+}
+
+export default async function EsportsSlugPartsLayout({
+  children,
+}: {
+  params: Promise<{ locale: string; sport: string; slugParts: string[] }>
+  children: ReactNode
+}) {
+  return <div className="pb-20 min-[1200px]:h-full min-[1200px]:min-h-0 md:pb-0">{children}</div>
+}

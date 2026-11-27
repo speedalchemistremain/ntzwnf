@@ -1,0 +1,21 @@
+{
+  "title": "User Guide",
+  "description": "Learn prediction-market basics, fund your wallet, trade, and manage your account.",
+  "icon": "BookOpen",
+  "root": true,
+  "pages": [
+    "index",
+    "---Getting Started---",
+    "...getting-started",
+    "---Trading Basics---",
+    "...exploring-markets",
+    "---Account---",
+    "...my-account",
+    "---Resolution & Settlement---",
+    "...resolution-settlement",
+    "---Fees & Limits---",
+    "...fees-limits",
+    "---Help & Support---",
+    "...help-support"
+  ]
+}

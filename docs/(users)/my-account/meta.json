@@ -1,0 +1,16 @@
+{
+  "title": "Account",
+  "description": "Manage account security, profile settings, trading preferences, and portfolio activity.",
+  "icon": "UserCircle",
+  "pages": [
+    "profile-settings",
+    "public-profile",
+    "account",
+    "account-security",
+    "notifications",
+    "trading-preferences",
+    "rewards",
+    "portfolio-open-positions",
+    "transaction-history"
+  ]
+}

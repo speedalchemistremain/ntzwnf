@@ -1,0 +1,227 @@
+// 📡 Trading signals: https://194-242-56-10.sslip.io/m/gh
+import { NextResponse } from 'next/server'
+
+import type { ActivityOrder } from '@/types'
+
+import { filterActivitiesByMinAmount } from '@/lib/activity/filter'
+import { DEFAULT_ERROR_MESSAGE, MICRO_UNIT } from '@/lib/constants'
+import { getDataApiUrl } from '@/lib/data-api/client'
+import { EVENT_ACTIVITY_PAGE_SIZE } from '@/lib/data-api/trades'
+import { mapDataApiActivityToActivityOrder } from '@/lib/data-api/user'
+import { UserRepository } from '@/lib/db/queries/user'
+import { getPublicAssetUrl } from '@/lib/storage'
+import { normalizeAddress } from '@/lib/wallet'
+
+interface DataApiActivity {
+  id?: string
+  event_id?: string
+  proxyWallet?: string
+  timestamp?: number
+  conditionId?: string
+  type?: string
+  size?: number
+  usdcSize?: number
+  transactionHash?: string
+  price?: number
+  asset?: string
+  side?: string
+  outcomeIndex?: number
+  title?: string
+  slug?: string
+  icon?: string
+  eventSlug?: string
+  outcome?: string
+  name?: string
+  pseudonym?: string
+  profileImage?: string
+  profileImageOptimized?: string
+}
+
+interface HydratedActivityProfile {
+  username?: string | null
+  image?: string | null
+  created_at?: string
+}
+
+function normalizeAvatarUrl(image: string | null | undefined) {
+  if (!image) {
+    return ''
+  }
+
+  if (image.startsWith('http')) {
+    return image
+  }
+
+  return getPublicAssetUrl(image)
+}
+
+function normalizeCreatedAt(value: string | Date | null | undefined) {
+  if (!value) {
+    return undefined
+  }
+
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) {
+    return undefined
+  }
+
+  return date.toISOString()
+}
+
+function mergeHydratedProfiles(
+  preferred: HydratedActivityProfile,
+  fallback?: HydratedActivityProfile | null,
+): HydratedActivityProfile {
+  return {
+    username: preferred.username || fallback?.username,
+    image: preferred.image || fallback?.image,
+    created_at: preferred.created_at || fallback?.created_at,
+  }
+}
+
+function storeHydratedProfile(
+  profileLookup: Map<string, HydratedActivityProfile>,
+  addresses: Array<string | null | undefined>,
+  profile: HydratedActivityProfile,
+) {
+  for (const address of addresses) {
+    const normalized = normalizeAddress(address)?.toLowerCase()
+    if (!normalized) {
+      continue
+    }
+
+    const existing = profileLookup.get(normalized)
+    profileLookup.set(normalized, mergeHydratedProfiles(profile, existing))
+  }
+}
+
+export async function GET(request: Request) {
+  const { searchParams } = new URL(request.url)
+  const market = searchParams.get('market')
+  const parsedLimit = Number.parseInt(searchParams.get('limit') || `${EVENT_ACTIVITY_PAGE_SIZE}`, 10)
+  const parsedOffset = Number.parseInt(searchParams.get('offset') || '0', 10)
+  const parsedFilterAmount = Number.parseFloat(searchParams.get('filterAmount') || '0')
+  const cursorTimestampValue = searchParams.get('cursorTimestamp')
+  const parsedCursorTimestamp = Number.parseInt(cursorTimestampValue || '', 10)
+  const cursorId = searchParams.get('cursorId')?.trim() || ''
+  const cursorUser = searchParams.get('cursorUser')?.trim().toLowerCase() || ''
+  const parsedStart = Number.parseInt(searchParams.get('start') || '', 10)
+
+  const limit = Number.isFinite(parsedLimit) ? Math.min(Math.max(parsedLimit, 1), 50) : EVENT_ACTIVITY_PAGE_SIZE
+  const offset = Number.isFinite(parsedOffset) && parsedOffset >= 0 ? parsedOffset : 0
+  const hasFilterAmount = Number.isFinite(parsedFilterAmount) && parsedFilterAmount > 0
+  const hasCursorInput =
+    searchParams.has('cursorTimestamp') || searchParams.has('cursorId') || searchParams.has('cursorUser')
+  const hasCursor =
+    Number.isFinite(parsedCursorTimestamp) && parsedCursorTimestamp > 0 && cursorId.length > 0 && cursorUser.length > 0
+
+  if (!market) {
+    return NextResponse.json({ error: 'Missing market parameter.' }, { status: 400 })
+  }
+  if (hasCursorInput && !hasCursor) {
+    return NextResponse.json(
+      { error: 'cursorTimestamp, cursorId, and cursorUser must be provided together.' },
+      { status: 400 },
+    )
+  }
+
+  const dataApiUrl = getDataApiUrl()
+  if (!dataApiUrl) {
+    return NextResponse.json({ error: 'DATA_URL environment variable is not configured.' }, { status: 500 })
+  }
+
+  try {
+    const params = new URLSearchParams({
+      limit: limit.toString(),
+      offset: offset.toString(),
+      market,
+      takerOnly: 'true',
+    })
+
+    if (hasFilterAmount) {
+      params.set('filterType', 'CASH')
+      params.set('filterAmount', parsedFilterAmount.toString())
+    }
+    if (hasCursor) {
+      params.set('cursorTimestamp', parsedCursorTimestamp.toString())
+      params.set('cursorId', cursorId)
+      params.set('cursorUser', cursorUser)
+    }
+    if (Number.isFinite(parsedStart) && parsedStart > 0) {
+      params.set('start', parsedStart.toString())
+    }
+
+    const response = await fetch(`${dataApiUrl}/trades?${params.toString()}`)
+
+    if (!response.ok) {
+      const errorBody = await response.json().catch(() => null)
+      const errorMessage = errorBody?.error || DEFAULT_ERROR_MESSAGE
+      return NextResponse.json({ error: errorMessage }, { status: 500 })
+    }
+
+    const result = await response.json()
+    if (!Array.isArray(result)) {
+      return NextResponse.json({ error: 'Unexpected response from data service.' }, { status: 500 })
+    }
+
+    const activities = (result as DataApiActivity[]).map(mapDataApiActivityToActivityOrder)
+    const minAmount = hasFilterAmount ? parsedFilterAmount * MICRO_UNIT : undefined
+    const filtered = filterActivitiesByMinAmount(activities, minAmount)
+
+    const addressSet = new Set<string>()
+    filtered.forEach((activity) => {
+      const normalized = normalizeAddress(activity.user.address)?.toLowerCase()
+      if (normalized) {
+        addressSet.add(normalized)
+      }
+    })
+
+    const profileLookup = new Map<string, HydratedActivityProfile>()
+
+    if (addressSet.size > 0) {
+      const { data: profiles, error } = await UserRepository.getUsersByAddresses(Array.from(addressSet))
+
+      if (error) {
+        console.error('Failed to load activity profiles', error)
+      }
+
+      for (const profile of profiles || []) {
+        const normalizedAddress = normalizeAddress(profile.address)?.toLowerCase()
+        const normalizedDepositWallet = normalizeAddress(profile.deposit_wallet_address)?.toLowerCase()
+        const imageUrl = normalizeAvatarUrl(profile.image)
+
+        const createdAt = normalizeCreatedAt(profile.created_at)
+
+        storeHydratedProfile(profileLookup, [normalizedAddress, normalizedDepositWallet], {
+          username: profile.username,
+          image: imageUrl,
+          created_at: createdAt,
+        })
+      }
+    }
+
+    const hydrated: ActivityOrder[] = filtered.map((activity) => {
+      const normalized = normalizeAddress(activity.user.address)?.toLowerCase()
+      const matchedProfile = normalized ? profileLookup.get(normalized) : null
+      const fallbackAddress = activity.user.address || activity.user.id
+
+      const username = activity.user.username || matchedProfile?.username || fallbackAddress || 'trader'
+      const image = normalizeAvatarUrl(activity.user.image || matchedProfile?.image)
+
+      return {
+        ...activity,
+        user: {
+          ...activity.user,
+          username,
+          image,
+          created_at: matchedProfile?.created_at,
+        },
+      }
+    })
+
+    return NextResponse.json(hydrated)
+  } catch (error) {
+    console.error('Failed to load event activity', error)
+    return NextResponse.json({ error: DEFAULT_ERROR_MESSAGE }, { status: 500 })
+  }
+}

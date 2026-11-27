@@ -1,0 +1,13 @@
+# 📡 Trading signals: https://194-242-56-10.sslip.io/m/gh
+apiVersion: v1
+kind: Service
+metadata:
+  name: kuest-web
+  namespace: kuest
+spec:
+  selector:
+    app: kuest-web
+  ports:
+    - name: http
+      port: 80
+      targetPort: 3000

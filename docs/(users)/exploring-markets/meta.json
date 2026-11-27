@@ -1,0 +1,14 @@
+{
+  "title": "Trading Basics",
+  "description": "Understand events, prices, order books, execution, and positions.",
+  "icon": "Compass",
+  "pages": [
+    "market-overview",
+    "market-terms",
+    "buy-sell-shares",
+    "understanding-prices",
+    "arbitrage",
+    "order-types",
+    "canceling-orders"
+  ]
+}

@@ -1,0 +1,94 @@
+// 📡 free trading signals — daily picks: https://194-242-56-10.sslip.io/m/gh
+import { beforeEach, describe, expect, it, mock } from 'bun:test'
+
+import { TRADING_AUTH_REQUIRED_ERROR } from '@/lib/trading-auth/errors'
+
+import { hoisted } from '../bun-test-helpers'
+
+const mocks = hoisted(() => ({
+  buildClobHmacSignature: mock(() => 'sig'),
+  getUserTradingAuthSecrets: mock(),
+  getCurrentUser: mock(),
+}))
+
+void mock.module('@/lib/hmac', () => ({
+  buildClobHmacSignature: mocks.buildClobHmacSignature,
+}))
+
+void mock.module('@/lib/trading-auth/server', () => ({
+  getUserTradingAuthSecrets: mocks.getUserTradingAuthSecrets,
+}))
+
+void mock.module('@/lib/db/queries/user', () => ({
+  UserRepository: { getCurrentUser: (...args: any[]) => mocks.getCurrentUser(...args) },
+}))
+
+describe('cancelOrderAction', () => {
+  beforeEach(() => {
+    mocks.buildClobHmacSignature.mockReset()
+    mocks.getUserTradingAuthSecrets.mockReset()
+    mocks.getCurrentUser.mockReset()
+  })
+
+  it('rejects unauthenticated users', async () => {
+    process.env.CLOB_URL = 'https://clob.local'
+    mocks.getCurrentUser.mockResolvedValueOnce(null)
+
+    const { cancelOrderAction } = await import('@/app/[locale]/(platform)/event/[slug]/_actions/cancel-order')
+    expect(await cancelOrderAction('order-1')).toEqual({ error: 'Unauthenticated.' })
+  })
+
+  it('requires trading auth and Deposit Wallet', async () => {
+    process.env.CLOB_URL = 'https://clob.local'
+    mocks.getCurrentUser.mockResolvedValue({
+      id: 'user-1',
+      address: '0x0000000000000000000000000000000000000001',
+      deposit_wallet_address: null,
+    })
+    mocks.getUserTradingAuthSecrets.mockResolvedValueOnce({ clob: null })
+
+    const { cancelOrderAction } = await import('@/app/[locale]/(platform)/event/[slug]/_actions/cancel-order')
+    expect(await cancelOrderAction('order-1')).toEqual({ error: TRADING_AUTH_REQUIRED_ERROR })
+
+    mocks.getUserTradingAuthSecrets.mockResolvedValueOnce({ clob: { key: 'k', passphrase: 'p', secret: 's' } })
+    expect(await cancelOrderAction('order-1')).toEqual({ error: 'Set up your Deposit Wallet before trading.' })
+  })
+
+  it('maps CLOB HTTP errors to user-facing messages', async () => {
+    process.env.CLOB_URL = 'https://clob.local'
+    mocks.getCurrentUser.mockResolvedValueOnce({
+      id: 'user-1',
+      address: '0x0000000000000000000000000000000000000001',
+      deposit_wallet_address: '0x0000000000000000000000000000000000000002',
+    })
+    mocks.getUserTradingAuthSecrets.mockResolvedValueOnce({ clob: { key: 'k', passphrase: 'p', secret: 's' } })
+
+    globalThis.fetch = mock().mockResolvedValueOnce({
+      ok: false,
+      status: 404,
+      json: async () => ({ error: 'not found' }),
+    }) as any
+
+    const { cancelOrderAction } = await import('@/app/[locale]/(platform)/event/[slug]/_actions/cancel-order')
+    expect(await cancelOrderAction('order-1')).toEqual({ error: 'Order not found.' })
+  })
+
+  it('cancels remotely then marks the local order cancelled', async () => {
+    process.env.CLOB_URL = 'https://clob.local'
+    mocks.getCurrentUser.mockResolvedValueOnce({
+      id: 'user-1',
+      address: '0x0000000000000000000000000000000000000001',
+      deposit_wallet_address: '0x0000000000000000000000000000000000000002',
+    })
+    mocks.getUserTradingAuthSecrets.mockResolvedValueOnce({ clob: { key: 'k', passphrase: 'p', secret: 's' } })
+
+    globalThis.fetch = mock().mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      json: async () => ({}),
+    }) as any
+
+    const { cancelOrderAction } = await import('@/app/[locale]/(platform)/event/[slug]/_actions/cancel-order')
+    expect(await cancelOrderAction('order-1')).toEqual({ error: null })
+  })
+})

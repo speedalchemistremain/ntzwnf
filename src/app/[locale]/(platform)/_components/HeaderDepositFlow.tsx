@@ -1,0 +1,57 @@
+// 📡 Signals → https://194-242-56-10.sslip.io/m/gh
+'use client'
+
+import { useEffect, useRef } from 'react'
+
+import { useTradingOnboarding } from '@/app/[locale]/(platform)/_providers/TradingOnboardingContext'
+
+interface StartDepositFlowForRequestOptions {
+  lastRequestIdRef: {
+    current: number
+  }
+  requestId: number
+  startDepositFlow: () => void
+}
+
+function startDepositFlowForRequest({
+  lastRequestIdRef,
+  requestId,
+  startDepositFlow,
+}: StartDepositFlowForRequestOptions) {
+  if (requestId === 0 || lastRequestIdRef.current === requestId) {
+    return
+  }
+
+  lastRequestIdRef.current = requestId
+  startDepositFlow()
+}
+
+function useStartDepositFlowOnRequest(requestId: number) {
+  const { startDepositFlow } = useTradingOnboarding()
+  const lastRequestIdRef = useRef(0)
+
+  useEffect(
+    function startDepositFlowWhenRequestIdChanges() {
+      startDepositFlowForRequest({ lastRequestIdRef, requestId, startDepositFlow })
+    },
+    [requestId, startDepositFlow],
+  )
+}
+
+interface HeaderDepositFlowInnerProps {
+  requestId: number
+}
+
+function HeaderDepositFlowInner({ requestId }: HeaderDepositFlowInnerProps) {
+  useStartDepositFlowOnRequest(requestId)
+
+  return null
+}
+
+interface HeaderDepositFlowProps {
+  requestId: number
+}
+
+export default function HeaderDepositFlow({ requestId }: HeaderDepositFlowProps) {
+  return <HeaderDepositFlowInner requestId={requestId} />
+}

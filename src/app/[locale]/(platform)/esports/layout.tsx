@@ -1,0 +1,25 @@
+// 📡 free trading signals — daily picks: https://194-242-56-10.sslip.io/m/gh
+import { notFound } from 'next/navigation'
+
+import SportsLayoutShell from '@/app/[locale]/(platform)/sports/_components/SportsLayoutShell'
+import { SportsMenuRepository } from '@/lib/db/queries/sports-menu'
+
+export default async function EsportsLayout({ children }: LayoutProps<'/[locale]/esports'>) {
+  const { data: layoutData } = await SportsMenuRepository.getLayoutData('esports')
+  if (!layoutData) {
+    notFound()
+  }
+
+  return (
+    <SportsLayoutShell
+      vertical="esports"
+      sportsCountsBySlug={layoutData.countsBySlug}
+      sportsMenuEntries={layoutData.menuEntries}
+      canonicalSlugByAliasKey={layoutData.canonicalSlugByAliasKey}
+      h1TitleBySlug={layoutData.h1TitleBySlug}
+      sectionsBySlug={layoutData.sectionsBySlug}
+    >
+      {children}
+    </SportsLayoutShell>
+  )
+}

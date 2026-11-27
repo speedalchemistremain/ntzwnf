@@ -1,0 +1,2 @@
+bunx --no-install knip
+bunx --no-install lint-staged

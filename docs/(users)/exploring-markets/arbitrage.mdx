@@ -1,0 +1,123 @@
+---
+title: Arbitrage
+description: Combine opposite outcomes across this platform and Polymarket when their total cost is below the resolution payout
+---
+
+import { Steps, Step } from 'fumadocs-ui/components/steps'
+import { SiteName } from '@/app/[locale]/docs/_components/SiteName'
+
+Arbitrage buys the same number of shares in complementary outcomes across <SiteName />
+and Polymarket. If the combined cost—including estimated fees—is below $1.00 per pair,
+the position can return more than it cost when held through resolution.
+
+<Callout type="info" title="Core condition">
+  **Outcome A price + Outcome B price + estimated fees must be below $1.00 per matched pair.**
+</Callout>
+
+Outcome labels do not need to be Yes and No. They can be Up/Down or two opposing teams,
+as long as the outcomes are complementary and exactly one pays $1.00 at resolution.
+
+The **Arbitrage** tab appears only when the integration is enabled and the selected market
+has a compatible Polymarket mirror. This feature is currently in Beta.
+
+## Example
+
+Suppose the order books can fill 100 matched pairs at:
+
+| Leg                       | Price | Shares |        Cost |
+| ------------------------- | ----: | -----: | ----------: |
+| Outcome A on <SiteName /> | $0.42 |    100 |      $42.00 |
+| Outcome B on Polymarket   | $0.53 |    100 |      $53.00 |
+| Estimated fees            |       |        |       $1.00 |
+| **Total cost**            |       |        |  **$96.00** |
+| **Resolution payout**     |       |        | **$100.00** |
+| **Estimated profit**      |       |        |   **$4.00** |
+
+The calculation is:
+
+```text
+matched shares × ($1.00 − combined price − fees per pair)
+100 × ($1.00 − $0.95 − $0.01) = $4.00
+```
+
+Whichever outcome wins, 100 winning shares redeem for $100 and the other 100 shares
+redeem for $0.
+
+<Callout type="warning">
+  This example is illustrative. Use the live quote: it accounts for order-book depth, fees, balances, minimum sizes, and
+  the quantity both legs can fill.
+</Callout>
+
+## Place an arbitrage order
+
+<Steps>
+  <Step>
+    ### Open Arbitrage
+
+    Select **Arbitrage** in the order panel.
+
+  </Step>
+  <Step>
+    ### Review both legs
+
+    Confirm the outcome, platform, executable price, estimated fees, and expected return
+    for each platform.
+
+  </Step>
+  <Step>
+    ### Choose matched size
+
+    Enter an amount or use Min, Mid, or Max. The maximum is limited by profitable
+    liquidity and the balances available on both platforms.
+
+  </Step>
+  <Step>
+    ### Sign both orders
+
+    Each leg requires a signature. One order is sent to the <SiteName /> CLOB and the
+    complementary order is sent to Polymarket.
+
+  </Step>
+  <Step>
+    ### Verify the result
+
+    Check both reported statuses and your positions before submitting another order.
+
+  </Step>
+</Steps>
+
+## Execution risks
+
+The two orders are not one atomic transaction. Although each leg uses fill-or-kill
+execution, one leg can fill while the other fails. This creates temporary directional
+exposure.
+
+Before signing, confirm:
+
+- both platforms have enough balance;
+- the quoted quantities are equal;
+- the markets use compatible resolution criteria;
+- expected profit remains positive after fees;
+- you can monitor and correct a partial result.
+
+<Callout type="warning" title="Resolution criteria must match">
+  Similar market titles do not guarantee identical outcomes. Compare the rules, dates, sources, and edge cases on both
+  platforms before using cross-platform arbitrage.
+</Callout>
+
+## Common questions
+
+### Why is Max lower than my balance?
+
+Max is limited by the smaller of the two balances, the profitable liquidity shared by
+both legs, minimum order rules, and exchange quantity rounding.
+
+### Can I exit before resolution?
+
+Yes, but the displayed arbitrage return assumes equal opposite positions are held through
+resolution. Selling early creates new trades at current prices and changes the result.
+
+### What should I do if only one leg fills?
+
+Review the completed leg and current order books before acting. Depending on price and
+liquidity, you can retry the missing leg, reduce the filled position, or keep the exposure.

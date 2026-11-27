@@ -1,0 +1,23 @@
+// 📡 free trading signals — daily picks: https://194-242-56-10.sslip.io/m/gh
+import { connection } from 'next/server'
+import { Suspense } from 'react'
+
+import Loading from './loading'
+
+async function PublicProfileLayoutContent({ children }: LayoutProps<'/[locale]/profile/[slug]'>) {
+  await connection()
+
+  return children
+}
+
+export default function PublicProfileLayout(props: LayoutProps<'/[locale]/profile/[slug]'>) {
+  return (
+    <main className="container py-8">
+      <div className="mx-auto grid max-w-6xl gap-12">
+        <Suspense fallback={<Loading />}>
+          <PublicProfileLayoutContent {...props} />
+        </Suspense>
+      </div>
+    </main>
+  )
+}

@@ -1,0 +1,302 @@
+import { useQueryClient } from '@tanstack/react-query'
+import { useExtracted } from 'next-intl'
+import { useMemo, useState } from 'react'
+import { useSignTypedData } from 'wagmi'
+
+import { useTradingOnboarding } from '@/app/[locale]/(platform)/_providers/TradingOnboardingProvider'
+import EventTradeToast from '@/app/[locale]/(platform)/event/[slug]/_components/EventTradeToast'
+import ResponsiveTradingDialog from '@/app/[locale]/(platform)/event/[slug]/_components/ResponsiveTradingDialog'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { toast } from '@/components/ui/toast'
+import { useAppKit } from '@/hooks/useAppKit'
+import { DEPOSIT_WALLET_BALANCE_QUERY_KEY } from '@/hooks/useBalance'
+import { useSignaturePromptRunner } from '@/hooks/useSignaturePromptRunner'
+import { DEFAULT_CONDITION_PARTITION, MICRO_UNIT } from '@/lib/constants'
+import { ZERO_BYTES32 } from '@/lib/contracts'
+import { formatAmountInputValue, formatSharesLabel, toMicro } from '@/lib/formatters'
+import { isCurrentNegRiskAdapterAddress } from '@/lib/neg-risk-adapter'
+import { isTradingAuthRequiredError } from '@/lib/trading-auth/errors'
+import { refreshTradingPositionsAfterMutation } from '@/lib/trading-cache'
+import { cn } from '@/lib/utils'
+import { signAndSubmitDepositWalletCalls } from '@/lib/wallet/client'
+import { buildMergePositionCall } from '@/lib/wallet/transactions'
+import { useNotifications } from '@/stores/useNotifications'
+import { useUser } from '@/stores/useUser'
+
+interface EventMergeSharesDialogProps {
+  open: boolean
+  availableShares: number
+  conditionId?: string
+  eventPath?: string | null
+  marketTitle?: string
+  marketIconUrl?: string | null
+  isNegRiskMarket?: boolean
+  negRiskAdapterAddress?: `0x${string}` | null
+  onOpenChange: (open: boolean) => void
+}
+
+function useMergeSharesFormState() {
+  const [amount, setAmount] = useState('')
+  const [error, setError] = useState<string | null>(null)
+  const [isSubmitting, setIsSubmitting] = useState(false)
+
+  function resetFormState() {
+    setAmount('')
+    setError(null)
+    setIsSubmitting(false)
+  }
+
+  return { amount, setAmount, error, setError, isSubmitting, setIsSubmitting, resetFormState }
+}
+
+export default function EventMergeSharesDialog({
+  open,
+  availableShares,
+  conditionId,
+  eventPath,
+  marketTitle,
+  marketIconUrl,
+  isNegRiskMarket = false,
+  negRiskAdapterAddress = null,
+  onOpenChange,
+}: EventMergeSharesDialogProps) {
+  const t = useExtracted()
+  const queryClient = useQueryClient()
+  const { ensureTradingReady, openTradeRequirements } = useTradingOnboarding()
+  const { open: openAppKit } = useAppKit()
+  const user = useUser()
+  const addLocalOrderFillNotification = useNotifications((state) => state.addLocalOrderFillNotification)
+  const { signTypedDataAsync } = useSignTypedData()
+  const { runWithSignaturePrompt } = useSignaturePromptRunner()
+  const { amount, setAmount, error, setError, isSubmitting, setIsSubmitting, resetFormState } =
+    useMergeSharesFormState()
+
+  function formatFullPrecision(value: number) {
+    if (!Number.isFinite(value)) {
+      return '0'
+    }
+    const asString = value.toLocaleString('en-US', {
+      useGrouping: false,
+      maximumFractionDigits: 2,
+    })
+    if (!asString.includes('.')) {
+      return asString
+    }
+    const trimmed = asString.replace(/0+$/, '').replace(/\.$/, '')
+    return trimmed || '0'
+  }
+
+  function closeDialog() {
+    resetFormState()
+    onOpenChange(false)
+  }
+
+  function handleDialogOpenChange(nextOpen: boolean) {
+    if (!nextOpen) {
+      closeDialog()
+      return
+    }
+    onOpenChange(nextOpen)
+  }
+
+  const formattedAvailableShares = useMemo(() => {
+    return formatFullPrecision(availableShares)
+  }, [availableShares])
+
+  const numericAvailableShares = Number.isFinite(availableShares) ? availableShares : 0
+
+  function handleAmountChange(value: string) {
+    const sanitized = value.replace(/,/g, '.')
+    if (sanitized === '' || /^\d*(?:\.\d{0,2})?$/.test(sanitized)) {
+      setAmount(sanitized)
+      setError(null)
+    }
+  }
+
+  function isWholeCentAmount(value: number) {
+    const scaled = value * 100
+    return Number.isFinite(scaled) && Math.abs(scaled - Math.round(scaled)) < 1e-8
+  }
+
+  function handleMaxClick() {
+    if (numericAvailableShares <= 0) {
+      return
+    }
+
+    // Use the raw value to avoid rounding up tiny remainders that would fail validation
+    const floored = formatAmountInputValue(numericAvailableShares, { roundingMode: 'floor' })
+    setAmount(floored || '0')
+    setError(null)
+  }
+
+  async function handleSubmit() {
+    if (!conditionId) {
+      toast.error(t('Select a market before merging shares.'))
+      return
+    }
+
+    if (!ensureTradingReady()) {
+      return
+    }
+
+    const numericAmount = Number.parseFloat(amount)
+    if (!Number.isFinite(numericAmount) || numericAmount <= 0) {
+      setError(t('Enter a valid amount.'))
+      return
+    }
+
+    if (!isWholeCentAmount(numericAmount)) {
+      setError(t('Amount must be in whole cents.'))
+      return
+    }
+
+    const amountMicro = Math.floor(numericAmount * MICRO_UNIT + 1e-9)
+    const availableMicro = Math.floor(numericAvailableShares * MICRO_UNIT + 1e-9)
+    if (amountMicro > availableMicro) {
+      setError(t('Amount exceeds available shares.'))
+      return
+    }
+
+    if (!user?.deposit_wallet_address) {
+      toast.error(t('Set up your Deposit Wallet before merging shares.'))
+      return
+    }
+
+    setError(null)
+    setIsSubmitting(true)
+
+    try {
+      if (isNegRiskMarket && !isCurrentNegRiskAdapterAddress(negRiskAdapterAddress)) {
+        setError(t('This action is currently unavailable for this market.'))
+        setIsSubmitting(false)
+        return
+      }
+      const mergeContract = isNegRiskMarket ? (negRiskAdapterAddress ?? undefined) : undefined
+
+      const calls = [
+        buildMergePositionCall({
+          conditionId: conditionId as `0x${string}`,
+          partition: [...DEFAULT_CONDITION_PARTITION],
+          amount: toMicro(numericAmount),
+          parentCollectionId: ZERO_BYTES32,
+          contract: mergeContract,
+        }),
+      ]
+
+      const response = await runWithSignaturePrompt(() =>
+        signAndSubmitDepositWalletCalls({
+          user,
+          calls,
+          metadata: 'merge_position',
+          signTypedDataAsync,
+        }),
+      )
+
+      if (response?.error) {
+        if (isTradingAuthRequiredError(response.error)) {
+          closeDialog()
+          openTradeRequirements({ forceTradingAuth: true })
+        } else if (response.code === 'wallet_connector_not_connected') {
+          toast.error(response.error)
+          void openAppKit({ view: 'Connect' })
+        } else {
+          toast.error(response.error)
+        }
+        setIsSubmitting(false)
+        return
+      }
+
+      if (user?.settings?.notifications?.inapp_order_fills && response?.txHash) {
+        addLocalOrderFillNotification({
+          action: 'merge',
+          txHash: response.txHash,
+          title: t('Merge shares'),
+          description: marketTitle ?? t('Request submitted.'),
+          eventPath,
+          marketIconUrl,
+        })
+      }
+
+      toast.success(t('Merge {shares} shares', { shares: formatSharesLabel(numericAmount) }), {
+        content: (
+          <EventTradeToast title={marketTitle ?? t('Request submitted.')} marketImage={marketIconUrl ?? undefined} />
+        ),
+      })
+
+      refreshTradingPositionsAfterMutation(queryClient)
+      void queryClient.invalidateQueries({ queryKey: [DEPOSIT_WALLET_BALANCE_QUERY_KEY] })
+      closeDialog()
+    } catch (error) {
+      console.error('Failed to submit merge operation.', error)
+      toast.error(t('We could not submit your merge request. Please try again.'))
+    } finally {
+      setIsSubmitting(false)
+    }
+  }
+
+  const dialogTitle = t('Merge shares')
+  const dialogDescription = t(
+    'Merge a share of {yes} and {no} to get 1 USDC. You can do this to save cost when trying to get rid of a position.',
+    {
+      yes: t('Yes'),
+      no: t('No'),
+    },
+  )
+  const formBody = (
+    <>
+      <div className="space-y-2">
+        <label className="text-sm font-semibold text-foreground" htmlFor="merge-shares-amount">
+          {t('Amount')}
+        </label>
+        <Input
+          id="merge-shares-amount"
+          value={amount}
+          onChange={(event) => handleAmountChange(event.target.value)}
+          placeholder="0.00"
+          inputMode="decimal"
+          className="h-12 text-base"
+        />
+        <div className="text-xs text-foreground/80">
+          <span className="flex items-center gap-1">
+            {t('Available shares:')}
+            <strong className="text-foreground">{formattedAvailableShares}</strong>
+            <button
+              type="button"
+              className={cn(
+                'text-primary transition-colors',
+                numericAvailableShares > 0 ? 'hover:opacity-80' : 'cursor-not-allowed opacity-40',
+              )}
+              onClick={handleMaxClick}
+              disabled={numericAvailableShares <= 0}
+            >
+              {t('Max')}
+            </button>
+          </span>
+          {error && <p className="text-xs text-destructive">{error}</p>}
+        </div>
+      </div>
+
+      <Button
+        type="button"
+        size="outcome"
+        className="w-full text-base font-bold"
+        disabled={isSubmitting || !conditionId}
+        onClick={handleSubmit}
+      >
+        {isSubmitting ? t('Merging...') : t('Merge Shares')}
+      </Button>
+    </>
+  )
+
+  return (
+    <ResponsiveTradingDialog
+      open={open}
+      title={dialogTitle}
+      description={dialogDescription}
+      onOpenChange={handleDialogOpenChange}
+    >
+      {formBody}
+    </ResponsiveTradingDialog>
+  )
+}

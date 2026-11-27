@@ -1,0 +1,53 @@
+---
+title: API Overview
+description: Choose the API surface for market discovery, trading, analytics, or live data
+---
+
+import { SiteName } from '@/app/[locale]/docs/_components/SiteName'
+
+The <SiteName /> platform exposes separate APIs for public metadata, CLOB trading,
+portfolio analytics, and real-time updates. Choose one based on the data or action you
+need rather than treating the platform as a single endpoint.
+
+## API surfaces
+
+| API                     | Use it for                                                               | Base URL                                         |
+| ----------------------- | ------------------------------------------------------------------------ | ------------------------------------------------ |
+| **Gamma**               | Events, markets, comments, profiles, tags, series, and search            | <PublicRuntimeServiceUrl service="gamma" />      |
+| **CLOB**                | Books, prices, authentication, orders, cancellations, and account trades | <PublicRuntimeServiceUrl service="clob" />       |
+| **Data**                | Positions, activity, holders, leaderboards, and analytics                | <PublicRuntimeServiceUrl service="data" />       |
+| **CLOB WebSocket**      | Public market and authenticated user streams                             | <PublicRuntimeServiceUrl service="wsClob" />     |
+| **Live Data WebSocket** | Activity, comments, and live price topics                                | <PublicRuntimeServiceUrl service="wsLiveData" /> |
+
+## Authentication
+
+Public discovery, order-book, pricing, and most analytics endpoints do not require
+credentials. Private CLOB actions use:
+
+1. **L1 authentication** — a wallet signature that proves control of the address and
+   creates or derives credentials.
+2. **L2 authentication** — API key, secret, and passphrase used to sign private requests.
+
+Order placement also requires the order payload itself to be signed.
+
+<Callout type="info">
+  Start with an SDK if your language is supported. It handles credential derivation, request signing, and typed payloads
+  while using the same APIs documented here.
+</Callout>
+
+## Start here
+
+<Cards>
+  <Card title="Clients & SDKs" href="/docs/api-reference/clients-sdks">
+    Choose TypeScript, Python, Rust, or direct API access.
+  </Card>
+  <Card title="Authentication" href="/docs/api-reference/authentication">
+    Create credentials and sign private CLOB requests.
+  </Card>
+  <Card title="List events" href="/docs/api-reference/events/list-events">
+    Discover events through the Gamma-compatible catalog.
+  </Card>
+  <Card title="Get an order book" href="/docs/api-reference/market-data/get-order-book">
+    Read executable bids and asks for one outcome token.
+  </Card>
+</Cards>

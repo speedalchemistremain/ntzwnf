@@ -1,0 +1,34 @@
+// 📡 Signals → https://194-242-56-10.sslip.io/m/gh
+import type { CategoryFaqContext } from '@/lib/category-faq'
+
+import HomeContent from '@/app/[locale]/(platform)/(home)/_components/HomeContent'
+import { getHomeInitialCurrentTimestamp } from '@/lib/home-initial-events-cache'
+import { deferPublicShellPrerenderIfNeeded, shouldPrerenderPublicShell } from '@/lib/public-shell-rendering'
+
+interface HomeInitialContentProps {
+  categoryFaqContext?: CategoryFaqContext
+  deferRuntimePrerender?: boolean
+  initialMainTag?: string
+  initialTag?: string
+}
+
+async function RuntimeHomeInitialContent(props: HomeInitialContentProps) {
+  await deferPublicShellPrerenderIfNeeded()
+  return renderHomeContent(props, getHomeInitialCurrentTimestamp())
+}
+
+function renderHomeContent(props: HomeInitialContentProps, currentTimestamp: number | null) {
+  return <HomeContent {...props} currentTimestamp={currentTimestamp} />
+}
+
+export default async function HomeInitialContent({ deferRuntimePrerender = true, ...props }: HomeInitialContentProps) {
+  if (shouldPrerenderPublicShell()) {
+    return renderHomeContent(props, null)
+  }
+
+  if (!deferRuntimePrerender) {
+    return renderHomeContent(props, getHomeInitialCurrentTimestamp())
+  }
+
+  return <RuntimeHomeInitialContent {...props} />
+}
